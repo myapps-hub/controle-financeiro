@@ -1354,7 +1354,10 @@
             activeFolderId = folders[0].id;
             saveAllStorage();
             renderCategories();
-            goHome();
+                      renderCategories();
+          if (!document.getElementById('viewHome').classList.contains('hidden')) goHome();
+          if (!document.getElementById('viewPastas').classList.contains('hidden')) renderPastas();
+          if (!document.getElementById('viewExtrato').classList.contains('hidden')) renderExtrato();
             alert('Backup restaurado com sucesso!');
           }
         } else {
