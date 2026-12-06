@@ -1460,7 +1460,10 @@
           localStorage.setItem('fin_transactions', JSON.stringify(transactions));
           localStorage.setItem('fin_categories', JSON.stringify(categories));
           renderCategories();
-          goHome();
+          if (!document.getElementById('viewHome').classList.contains('hidden')) goHome();
+          if (!document.getElementById('viewPastas').classList.contains('hidden')) renderPastas();
+          if (!document.getElementById('viewExtrato').classList.contains('hidden')) renderExtrato();
+
         }
         atualizarStatusSync(snap.metadata.fromCache && !navigator.onLine ? '📴 Offline' : '☁️ Sincronizado', snap.metadata.fromCache && !navigator.onLine ? 'offline' : '');
       } else {
