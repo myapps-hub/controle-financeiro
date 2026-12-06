@@ -908,9 +908,9 @@
       div.style.cursor = 'pointer';
       if (isSelected) div.style.borderColor = 'var(--accent)';
 
-      div.onclick = () => {
+            div.onclick = () => {
         activeFolderId = f.id;
-        saveAllStorage();
+        localStorage.setItem('fin_active_folder', activeFolderId);
         abrirTelaExtrato();
       };
 
