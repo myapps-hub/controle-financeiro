@@ -463,9 +463,67 @@
       body { background: #ffffff; color: #000000; padding: 0; }
       .card, .stat-box, .tx-item { box-shadow: none; border: 1px solid #cccccc; }
     }
+    .sync-badge {
+      background: rgba(22, 163, 74, 0.25);
+      color: #86efac;
+      font-size: 0.7rem;
+      padding: 3px 8px;
+      border-radius: 12px;
+      font-weight: 600;
+    }
+    .sync-badge.saving { background: rgba(217, 119, 6, 0.3); color: #fde68a; }
+    .sync-badge.offline { background: rgba(220, 38, 38, 0.3); color: #fca5a5; }
+    #authScreen {
+      position: fixed;
+      inset: 0;
+      background: #0f172a;
+      z-index: 300;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .auth-card {
+      background: #ffffff;
+      color: #0f172a;
+      border-radius: 16px;
+      padding: 28px 24px;
+      width: 100%;
+      max-width: 380px;
+      box-shadow: 0 12px 30px rgba(0,0,0,0.35);
+    }
+    .auth-card input {
+      background: #f8fafc;
+      color: #0f172a;
+      border: 1px solid #cbd5e1;
+    }
   </style>
 </head>
 <body>
+<div id="authScreen" class="no-print">
+  <div class="auth-card">
+    <div style="text-align:center; margin-bottom:18px;">
+      <img src="icon.png" alt="" style="width:54px; height:54px; border-radius:14px; margin-bottom:8px;" onerror="this.style.display='none'">
+      <h2 style="margin:0; font-size:1.25rem;">Controle Financeiro</h2>
+      <p style="margin:4px 0 0 0; font-size:0.84rem; color:#64748b;">Entre para sincronizar suas pastas na nuvem</p>
+    </div>
+    <div id="authLoading" style="text-align:center; padding:18px; font-size:0.9rem; color:#64748b;">
+      Verificando conexão com a nuvem...
+    </div>
+    <form id="authForm" style="display:none;" onsubmit="fazerLogin(event)">
+      <div class="form-group">
+        <label style="color:#475569;">E-mail cadastrado no Firebase</label>
+        <input type="email" id="loginEmail" required placeholder="seuemail@gmail.com">
+      </div>
+      <div class="form-group">
+        <label style="color:#475569;">Senha</label>
+        <input type="password" id="loginSenha" required placeholder="••••••••">
+      </div>
+      <div id="loginErro" style="display:none; background:#fee2e2; color:#b91c1c; padding:8px 12px; border-radius:8px; font-size:0.8rem; margin-bottom:12px;"></div>
+      <button type="submit" class="btn btn-primary" style="padding:12px;">🔐 Entrar e Sincronizar</button>
+    </form>
+  </div>
+</div>
 
 <header>
   <h1 onclick="goHome()">
@@ -476,6 +534,8 @@
     <button class="icon-btn" onclick="openModal('modalCategorias')" title="Categorias">⚙️</button>
     <button class="icon-btn" onclick="toggleTheme()" title="Tema Escuro/Claro">🌓</button>
     <button class="icon-btn hidden" id="btnTopHome" onclick="goHome()">🏠 Início</button>
+    <span id="syncStatus" class="sync-badge">☁️ Conectando...</span>
+    <button class="icon-btn" onclick="sairConta()" title="Sair da conta">Sair</button>
   </div>
 </header>
 
@@ -740,16 +800,16 @@
   }
 
   // Estrutura de Dados com Suporte a Múltiplas Pastas
-  let folders = JSON.parse(localStorage.getItem('fin_folders')) || [
+  var folders = JSON.parse(localStorage.getItem('fin_folders')) || [
     { id: 'default', name: 'Controle Pessoal', desc: 'Finanças principais' }
   ];
-  let activeFolderId = localStorage.getItem('fin_active_folder') || folders[0].id;
+  var activeFolderId = localStorage.getItem('fin_active_folder') || folders[0].id;
 
-  let transactions = JSON.parse(localStorage.getItem('fin_transactions')) || [];
+  var transactions = JSON.parse(localStorage.getItem('fin_transactions')) || [];
   // Garante compatibilidade com registros antigos sem folderId
   transactions = transactions.map(t => ({ ...t, folderId: t.folderId || 'default' }));
 
-  let categories = JSON.parse(localStorage.getItem('fin_categories')) || {
+  var categories = JSON.parse(localStorage.getItem('fin_categories')) || {
     receita: ['Salário', 'Honorários', 'Recebimento de Terceiros', 'Renda Extra'],
     despesa: ['Água', 'Luz', 'Telefone', 'Internet', 'Mercado', 'Combustível', 'Financiamento', 'Cartão de Crédito']
   };
@@ -763,6 +823,7 @@
     localStorage.setItem('fin_active_folder', activeFolderId);
     localStorage.setItem('fin_transactions', JSON.stringify(transactions));
     localStorage.setItem('fin_categories', JSON.stringify(categories));
+    if (window.salvarNaNuvem) window.salvarNaNuvem();
   }
 
   function formatBRL(val) {
@@ -1313,6 +1374,110 @@
 
   renderCategories();
   goHome();
+</script>
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
+  import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
+  import { getFirestore, doc, setDoc, onSnapshot, enableIndexedDbPersistence } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
+
+  const firebaseConfig = {
+    apiKey: "AIzaSyD1tn-Yar0N8CkUUyGiP-xiAVAc6IZdHos",
+    authDomain: "gestao-servicos-8c702.firebaseapp.com",
+    projectId: "gestao-servicos-8c702",
+    storageBucket: "gestao-servicos-8c702.firebasestorage.app",
+    messagingSenderId: "1057804545721",
+    appId: "1:1057804545721:web:143524d60537617c15b568"
+  };
+
+  const app = initializeApp(firebaseConfig);
+  const auth = getAuth(app);
+  const firestore = getFirestore(app);
+  enableIndexedDbPersistence(firestore).catch(() => {});
+
+  let usuarioAtual = null;
+  let unsubscribeDoc = null;
+
+  function atualizarStatusSync(texto, tipo = '') {
+    const el = document.getElementById('syncStatus');
+    if (!el) return;
+    el.innerText = texto;
+    el.className = 'sync-badge ' + tipo;
+  }
+
+  window.fazerLogin = async function(e) {
+    e.preventDefault();
+    const email = document.getElementById('loginEmail').value.trim();
+    const senha = document.getElementById('loginSenha').value;
+    const erroBox = document.getElementById('loginErro');
+    erroBox.style.display = 'none';
+    try {
+      await signInWithEmailAndPassword(auth, email, senha);
+    } catch (err) {
+      erroBox.innerText = "E-mail ou senha incorretos.";
+      erroBox.style.display = 'block';
+    }
+  };
+
+  window.sairConta = async function() {
+    if (confirm("Deseja desconectar sua conta deste dispositivo?")) {
+      await signOut(auth);
+    }
+  };
+
+  onAuthStateChanged(auth, (user) => {
+    document.getElementById('authLoading').style.display = 'none';
+    if (user) {
+      usuarioAtual = user;
+      document.getElementById('authScreen').style.display = 'none';
+      iniciarSincronizacaoNuvem(user.uid);
+    } else {
+      usuarioAtual = null;
+      if (unsubscribeDoc) { unsubscribeDoc(); unsubscribeDoc = null; }
+      document.getElementById('authScreen').style.display = 'flex';
+      document.getElementById('authForm').style.display = 'block';
+      atualizarStatusSync('Desconectado', 'offline');
+    }
+  });
+
+  function iniciarSincronizacaoNuvem(uid) {
+    atualizarStatusSync('🔄 Sincronizando...', 'saving');
+    const docRef = doc(firestore, "usuarios", uid, "dados", "controle_financeiro");
+
+    unsubscribeDoc = onSnapshot(docRef, { includeMetadataChanges: true }, async (snap) => {
+      if (snap.exists()) {
+        const dadosNuvem = snap.data();
+        if (dadosNuvem && dadosNuvem.folders) {
+          folders = dadosNuvem.folders;
+          transactions = (dadosNuvem.transactions || []).map(t => ({ ...t, folderId: t.folderId || folders[0].id }));
+          if (dadosNuvem.categories) categories = dadosNuvem.categories;
+          if (!folders.some(f => f.id === activeFolderId)) activeFolderId = folders[0].id;
+          localStorage.setItem('fin_folders', JSON.stringify(folders));
+          localStorage.setItem('fin_active_folder', activeFolderId);
+          localStorage.setItem('fin_transactions', JSON.stringify(transactions));
+          localStorage.setItem('fin_categories', JSON.stringify(categories));
+          renderCategories();
+          goHome();
+        }
+        atualizarStatusSync(snap.metadata.fromCache && !navigator.onLine ? '📴 Offline' : '☁️ Sincronizado', snap.metadata.fromCache && !navigator.onLine ? 'offline' : '');
+      } else {
+        await window.salvarNaNuvem();
+      }
+    }, () => {
+      atualizarStatusSync('⚠️ Erro de conexão', 'offline');
+    });
+  }
+
+  window.salvarNaNuvem = async function() {
+    if (!usuarioAtual) return;
+    atualizarStatusSync('⏳ Salvando...', 'saving');
+    try {
+      const docRef = doc(firestore, "usuarios", usuarioAtual.uid, "dados", "controle_financeiro");
+      await setDoc(docRef, JSON.parse(JSON.stringify({ folders, transactions, categories })));
+      atualizarStatusSync('☁️ Sincronizado', '');
+    } catch (err) {
+      atualizarStatusSync('⚠️ Pendente (Offline)', 'offline');
+    }
+  };
 </script>
 </body>
 </html>
